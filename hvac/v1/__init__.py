@@ -84,7 +84,9 @@ class Client:
 
         :param url: Base URL for the Vault instance being addressed.
         :type url: str
-        :param token: Authentication token to include in requests sent to Vault.
+        :param token: Authentication token to include in requests sent to Vault. If not set, the token comes
+            from the VAULT_TOKEN env var, else from the external token helper declared in the Vault CLI
+            configuration file, else from ~/.vault-token.
         :type token: str
         :param cert: Certificates for use in requests sent to the Vault instance. This should be a tuple with the
             certificate and then key.
@@ -110,8 +112,8 @@ class Client:
         :type namespace: str
         """
 
-        token = token if token is not None else utils.get_token_from_env()
         url = url if url else os.getenv("VAULT_ADDR", DEFAULT_URL)
+        token = token if token is not None else utils.get_token_from_env(url=url)
 
         if cert is None and VAULT_CLIENT_CERT:
             cert = (

@@ -4,12 +4,21 @@ Misc utility functions and constants
 
 import functools
 import inspect
+import json
 import os
+import re
+import shlex
+import subprocess
 import warnings
 from textwrap import dedent
 import urllib
 
 from hvac import exceptions
+
+TOKEN_HELPER_PATTERN = re.compile(
+    r'''^\s*"?token_helper"?\s*=\s*"(?P<token_helper>(?:[^"\\\n]|\\.)*)"''',
+    re.MULTILINE,
+)
 
 
 def raise_for_error(
@@ -355,14 +364,95 @@ def list_to_comma_delimited(list_param):
     return ",".join(list_param)
 
 
-def get_token_from_env():
-    """Get the token from env var, VAULT_TOKEN. If not set, attempt to get the token from, ~/.vault-token
+def get_token_helper():
+    """Get the external token helper declared in the Vault CLI configuration file, if any.
 
+    The configuration file is the one named by the VAULT_CONFIG_PATH env var, ~/.vault otherwise. Only its
+    `token_helper` setting is read, be the file written in HCL or in JSON.
+
+    :return: The token helper command if set, else None
+    :rtype: str | None
+    """
+    config_path = os.getenv("VAULT_CONFIG_PATH") or os.path.expanduser("~/.vault")
+    if not os.path.isfile(config_path):
+        return None
+
+    try:
+        with open(config_path) as f_in:
+            config = f_in.read()
+    except OSError:
+        return None
+
+    try:
+        token_helper = json.loads(config).get("token_helper")
+    except (ValueError, AttributeError):
+        match = TOKEN_HELPER_PATTERN.search(config)
+        token_helper = (
+            re.sub(r"\\(.)", r"\1", match.group("token_helper")) if match else None
+        )
+
+    if not token_helper or not isinstance(token_helper, str):
+        return None
+
+    return token_helper
+
+
+def get_token_from_helper(token_helper, url=None):
+    """Get the token from an external token helper, the way the Vault CLI does.
+
+    The helper is run with `get` as its only argument, and prints the token on its standard output. A helper
+    that fails does not raise: a warning is issued, and no token is returned.
+
+    :param token_helper: The token helper command.
+    :type token_helper: str
+    :param url: Address of the Vault instance, handed to the helper as the VAULT_ADDR env var. If not set, the
+        helper sees the VAULT_ADDR of the current environment.
+    :type url: str
+    :return: The vault token if the helper holds one, else None
+    :rtype: str | None
+    """
+    env = os.environ.copy()
+    if url:
+        env["VAULT_ADDR"] = url
+
+    try:
+        result = subprocess.run(
+            shlex.split(token_helper, posix=os.name != "nt") + ["get"],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+        )
+    except (OSError, ValueError) as e:
+        warnings.warn(f"Unable to run the vault token helper {token_helper!r}: {e}")
+        return None
+
+    if result.returncode != 0:
+        warnings.warn(
+            f"The vault token helper {token_helper!r} failed with exit code {result.returncode}: "
+            f"{result.stderr.strip()}"
+        )
+        return None
+
+    return result.stdout.strip() or None
+
+
+def get_token_from_env(url=None):
+    """Get the token from env var, VAULT_TOKEN. If not set, attempt to get the token from the external token
+    helper declared in the Vault CLI configuration file. Without such a helper, attempt to get the token
+    from, ~/.vault-token
+
+    :param url: Address of the Vault instance, handed to the token helper.
+    :type url: str
     :return: The vault token if set, else None
     :rtype: str | None
     """
     token = os.getenv("VAULT_TOKEN")
     if not token:
+        token_helper = get_token_helper()
+        if token_helper:
+            return get_token_from_helper(token_helper, url=url)
+
         token_file_path = os.path.expanduser("~/.vault-token")
         if os.path.exists(token_file_path):
             with open(token_file_path) as f_in:
