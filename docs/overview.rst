@@ -164,6 +164,13 @@ Basic Token Authentication
    >>> client.is_authenticated()
    True
 
+When no token is given, the client looks for one the way the Vault CLI does: the ``VAULT_TOKEN`` environment variable
+first, then the external `token helper`_ declared in the Vault CLI configuration file (``~/.vault``, or the file named by
+``VAULT_CONFIG_PATH``), and without such a helper, the ``~/.vault-token`` file. The helper is only asked for the token
+(``get``), with the url of the client as ``VAULT_ADDR``: hvac never stores nor erases a token through it.
+
+.. _token helper: https://developer.hashicorp.com/vault/docs/commands/token-helper
+
 LDAP Authentication Example
 """""""""""""""""""""""""""
 

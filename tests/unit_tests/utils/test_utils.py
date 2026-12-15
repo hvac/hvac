@@ -1,3 +1,4 @@
+import os
 import pytest
 import warnings
 
@@ -11,6 +12,8 @@ from hvac.utils import (
     aliased_parameter,
     comma_delimited_to_list,
     get_token_from_env,
+    get_token_from_helper,
+    get_token_helper,
     validate_list_of_strings_param,
     getattr_with_deprecated_properties,
     deprecated_method,
@@ -206,6 +209,125 @@ class TestUtils:
                 else:
                     mopen.assert_not_called()
                     assert result is None
+
+    @pytest.mark.parametrize(
+        "config, expected",
+        [
+            ('token_helper = "/path/to/helper"\n', "/path/to/helper"),
+            ('  token_helper="/path/to/helper --flag"  \n', "/path/to/helper --flag"),
+            ('other = "value"\ntoken_helper = "/path/to/helper"\n', "/path/to/helper"),
+            ('token_helper = "C:\\\\path\\\\helper.exe"\n', "C:\\path\\helper.exe"),
+            ('{"token_helper": "/path/to/helper"}', "/path/to/helper"),
+            ('# token_helper = "/path/to/helper"\n', None),
+            ('not_a_token_helper = "/path/to/helper"\n', None),
+            ('token_helper = ""\n', None),
+            ('{"token_helper": 1}', None),
+            ("[]", None),
+            ("", None),
+        ],
+    )
+    def test_get_token_helper(self, tmp_path, config, expected):
+        config_path = tmp_path / "config.hcl"
+        config_path.write_text(config)
+
+        with mock.patch.dict("os.environ", {"VAULT_CONFIG_PATH": str(config_path)}):
+            assert get_token_helper() == expected
+
+    def test_get_token_helper_default_path(self, tmp_path):
+        (tmp_path / ".vault").write_text('token_helper = "/path/to/helper"\n')
+
+        with mock.patch.dict("os.environ", clear=True):
+            with mock.patch(
+                "os.path.expanduser", lambda path: path.replace("~", str(tmp_path))
+            ):
+                assert get_token_helper() == "/path/to/helper"
+
+    def test_get_token_helper_no_config(self, tmp_path):
+        with mock.patch.dict(
+            "os.environ", {"VAULT_CONFIG_PATH": str(tmp_path / "missing")}
+        ):
+            assert get_token_helper() is None
+
+    @pytest.mark.parametrize("url", [None, "https://vault.example.com:8200"])
+    @pytest.mark.parametrize(
+        "stdout, expected", [("token\n", "token"), (" token ", "token"), ("\n", None)]
+    )
+    def test_get_token_from_helper(self, url, stdout, expected):
+        completed = mock.Mock(returncode=0, stdout=stdout, stderr="")
+        environ = {"VAULT_ADDR": "https://env.example.com:8200", "OTHER": "value"}
+
+        with mock.patch.dict("os.environ", environ, clear=True):
+            with mock.patch("subprocess.run", return_value=completed) as run:
+                result = get_token_from_helper("/path/to/helper --flag", url=url)
+
+        assert result == expected
+        run.assert_called_once()
+        assert run.call_args[0][0] == ["/path/to/helper", "--flag", "get"]
+        assert run.call_args[1]["env"] == {
+            "VAULT_ADDR": url or environ["VAULT_ADDR"],
+            "OTHER": "value",
+        }
+
+    def test_get_token_from_helper_failure(self):
+        completed = mock.Mock(returncode=3, stdout="token", stderr="went wrong\n")
+
+        with mock.patch("subprocess.run", return_value=completed):
+            with pytest.warns(UserWarning, match="exit code 3: went wrong"):
+                assert get_token_from_helper("/path/to/helper") is None
+
+    def test_get_token_from_helper_not_runnable(self):
+        with mock.patch("subprocess.run", side_effect=FileNotFoundError("missing")):
+            with pytest.warns(UserWarning, match="Unable to run"):
+                assert get_token_from_helper("/path/to/helper") is None
+
+    @pytest.mark.parametrize("helper_token", ["helper-token", None])
+    def test_get_token_from_env_token_helper(self, tmp_path, helper_token):
+        config_path = tmp_path / "config.hcl"
+        config_path.write_text('token_helper = "/path/to/helper"\n')
+        (tmp_path / ".vault-token").write_text("file-token")
+
+        with mock.patch.dict(
+            "os.environ", {"VAULT_CONFIG_PATH": str(config_path)}, clear=True
+        ):
+            with mock.patch(
+                "os.path.expanduser", lambda path: path.replace("~", str(tmp_path))
+            ):
+                with mock.patch(
+                    "hvac.utils.get_token_from_helper", return_value=helper_token
+                ) as from_helper:
+                    result = get_token_from_env(url="https://vault.example.com:8200")
+
+        # The token file is left alone as soon as a helper is declared, as the Vault CLI does.
+        assert result == helper_token
+        from_helper.assert_called_once_with(
+            "/path/to/helper", url="https://vault.example.com:8200"
+        )
+
+    def test_get_token_from_env_env_var_over_token_helper(self, tmp_path):
+        config_path = tmp_path / "config.hcl"
+        config_path.write_text('token_helper = "/path/to/helper"\n')
+
+        with mock.patch.dict(
+            "os.environ",
+            {"VAULT_CONFIG_PATH": str(config_path), "VAULT_TOKEN": "env-token"},
+            clear=True,
+        ):
+            with mock.patch("hvac.utils.get_token_from_helper") as from_helper:
+                assert get_token_from_env() == "env-token"
+
+        from_helper.assert_not_called()
+
+    @pytest.mark.skipif(os.name == "nt", reason="the helper is a shell script")
+    def test_get_token_from_helper_script(self, tmp_path):
+        helper = tmp_path / "helper"
+        helper.write_text(
+            '#!/bin/sh\n[ "$1" = get ] && printf "%s" "token-for-${VAULT_ADDR}"\n'
+        )
+        helper.chmod(0o755)
+
+        result = get_token_from_helper(str(helper), url="https://vault.example.com")
+
+        assert result == "token-for-https://vault.example.com"
 
     @pytest.mark.parametrize("param_name", ["PARAM1", "PARAM2"])
     @pytest.mark.parametrize(
