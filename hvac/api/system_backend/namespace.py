@@ -52,7 +52,7 @@ class Namespace(SystemBackendMixin):
     def patch_namespace(self, path, custom_metadata=None):
         """Update an existing namespace at the given path.
 
-        If ``custom_metadata`` is omitted, Vault receives an empty patch and silently no-ops.
+        If ``custom_metadata`` is omitted, an empty patch is sent to Vault.
 
         Supported methods:
             PATCH: /sys/namespaces/{path}. Produces: 200 application/json

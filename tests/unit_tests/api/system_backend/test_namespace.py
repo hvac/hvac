@@ -36,6 +36,7 @@ class TestNamespace(TestCase):
     @parameterized.expand(
         [
             ("with custom_metadata", {"env": "production"}),
+            ("empty custom_metadata", {}),
             ("without custom_metadata", None),
         ]
     )

@@ -10,6 +10,7 @@ class TestNamespace(HvacIntegrationTestCase, TestCase):
     def test_read_namespace(self):
         test_namespace_name = "python-hvac-read"
         self.client.sys.create_namespace(path=test_namespace_name)
+        self.addCleanup(self.client.sys.delete_namespace, path=test_namespace_name)
 
         read_namespace_response = self.client.sys.read_namespace(
             path=test_namespace_name
@@ -20,8 +21,6 @@ class TestNamespace(HvacIntegrationTestCase, TestCase):
             second=read_namespace_response["data"]["path"],
         )
 
-        self.client.sys.delete_namespace(path=test_namespace_name)
-
     @skipIf(
         utils.vault_version_lt("1.12.0"),
         "PATCH /sys/namespaces support added in Vault 1.12.0",
@@ -29,6 +28,7 @@ class TestNamespace(HvacIntegrationTestCase, TestCase):
     def test_patch_namespace(self):
         test_namespace_name = "python-hvac-patch"
         self.client.sys.create_namespace(path=test_namespace_name)
+        self.addCleanup(self.client.sys.delete_namespace, path=test_namespace_name)
 
         self.client.sys.patch_namespace(
             path=test_namespace_name,
@@ -41,8 +41,6 @@ class TestNamespace(HvacIntegrationTestCase, TestCase):
             first={"env": "test"},
             second=read_response["data"]["custom_metadata"],
         )
-
-        self.client.sys.delete_namespace(path=test_namespace_name)
 
     def test_list_namespaces(self):
         test_namespace_name = "python-hvac"
