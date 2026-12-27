@@ -88,11 +88,11 @@ class TestControlGroup(HvacIntegrationTestCase, TestCase):
         self.approver_token = self._login(self.TEST_APPROVER_USERNAME)
 
         self.requester_entity_id = self._lookup_entity_id(self.requester_token)
-        approver_entity_id = self._lookup_entity_id(self.approver_token)
+        self.approver_entity_id = self._lookup_entity_id(self.approver_token)
 
         create_group_response = self.client.secrets.identity.create_or_update_group(
             name=self.TEST_APPROVER_GROUP_NAME,
-            member_entity_ids=[approver_entity_id],
+            member_entity_ids=[self.approver_entity_id],
         )
         self.approver_group_id = create_group_response["data"]["id"]
 
@@ -128,12 +128,12 @@ class TestControlGroup(HvacIntegrationTestCase, TestCase):
             mount_point=self.TEST_KV_MOUNT_POINT,
         )
         self.client.token = self.manager.root_token
-        logging.debug("read_response: %s" % read_response)
         return read_response["wrap_info"]
 
     def test_check_control_group_request(self):
         wrap_info = self._create_control_group_request()
 
+        self.client.token = self.approver_token
         check_response = self.client.sys.check_control_group_request(
             accessor=wrap_info["accessor"],
         )
@@ -168,14 +168,15 @@ class TestControlGroup(HvacIntegrationTestCase, TestCase):
         logging.debug("check_response: %s" % check_response)
         self.assertTrue(check_response["data"]["approved"])
         self.assertEqual(
-            first=1,
-            second=len(check_response["data"]["authorizations"]),
+            first=[self.approver_entity_id],
+            second=[
+                auth["entity_id"] for auth in check_response["data"]["authorizations"]
+            ],
         )
 
         # Once approved, the requester can unwrap the token to get the secret.
         self.client.token = self.requester_token
         unwrap_response = self.client.sys.unwrap(token=wrap_info["token"])
-        logging.debug("unwrap_response: %s" % unwrap_response)
         self.assertEqual(
             first=self.TEST_SECRET,
             second=unwrap_response["data"],
