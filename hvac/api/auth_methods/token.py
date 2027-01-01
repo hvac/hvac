@@ -558,6 +558,12 @@ class Token(VaultApiBase):
         mount_point=DEFAULT_MOUNT_POINT,
         token_period=None,
         token_explicit_max_ttl=None,
+        allowed_policies_glob=None,
+        disallowed_policies_glob=None,
+        token_bound_cidrs=None,
+        token_no_default_policy=None,
+        token_num_uses=None,
+        token_type=None,
     ):
         """Create (or replace) the named role.
 
@@ -592,6 +598,24 @@ class Token(VaultApiBase):
         :type token_period: str
         :param token_explicit_max_ttl: the token cannot be renewed past this TTL value.
         :type token_explicit_max_ttl: str
+        :param allowed_policies_glob: If set, tokens can be created with any subset of policies
+            matching these glob patterns.
+        :type allowed_policies_glob: list | str
+        :param disallowed_policies_glob: If set, successful token creation via this role will
+            require that no requested policies match any of these glob patterns.
+        :type disallowed_policies_glob: list | str
+        :param token_bound_cidrs: List of CIDR blocks; if set, specifies blocks of IP addresses
+            which can authenticate successfully, and ties the resulting token to these blocks as well.
+        :type token_bound_cidrs: list | str
+        :param token_no_default_policy: If set, the default policy will not be set on generated tokens;
+            otherwise it will be added to the policies set in token_policies.
+        :type token_no_default_policy: bool
+        :param token_num_uses: The maximum number of times a generated token may be used
+            (within its lifetime); 0 means unlimited.
+        :type token_num_uses: int
+        :param token_type: The type of token that should be generated. Can be "service", "batch",
+            "default-service", "default-batch", or "default".
+        :type token_type: str
         :param mount_point: The "path" the method/backend was mounted on.
         :type mount_point: str
         :return: The response of the create_or_update_role request.
@@ -607,6 +631,12 @@ class Token(VaultApiBase):
                 "allowed_entity_aliases": allowed_entity_aliases,
                 "token_period": token_period,
                 "token_explicit_max_ttl": token_explicit_max_ttl,
+                "allowed_policies_glob": allowed_policies_glob,
+                "disallowed_policies_glob": disallowed_policies_glob,
+                "token_bound_cidrs": token_bound_cidrs,
+                "token_no_default_policy": token_no_default_policy,
+                "token_num_uses": token_num_uses,
+                "token_type": token_type,
             }
         )
         api_path = "/v1/auth/{mount_point}/roles/{role_name}".format(
